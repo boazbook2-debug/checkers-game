@@ -1,0 +1,1216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Street Checkers – Zürich</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: Georgia, 'Times New Roman', serif;
+  overflow: hidden;
+  background: #4a8fc4;
+}
+
+/* ── City backdrop ── */
+#city-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+#city-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  animation: cityPan 80s ease-in-out alternate infinite;
+}
+@keyframes cityPan {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-30%); }
+}
+
+/* ── Overlay to darken city slightly so UI is readable ── */
+#city-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    to bottom,
+    rgba(0,0,0,0.08) 0%,
+    rgba(0,0,0,0.05) 50%,
+    rgba(0,0,0,0.35) 100%
+  );
+}
+
+/* ── All game UI sits above backdrops ── */
+#ui {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+h1 {
+  color: #fff;
+  text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 40px rgba(0,0,0,0.5);
+  font-size: 2rem;
+  letter-spacing: 5px;
+  font-variant: small-caps;
+  margin-bottom: 2px;
+}
+
+/* ── Scoreboard / turn indicator ── */
+#scoreboard {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: rgba(0,0,0,0.6);
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 30px;
+  padding: 8px 22px;
+  backdrop-filter: blur(4px);
+}
+.score-player { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.score-avatar {
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  background-size: cover; background-position: center;
+  border: 2px solid rgba(255,255,255,0.25);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+  transition: box-shadow 0.3s, transform 0.3s;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.7rem; color: rgba(255,255,255,0.5); text-align: center;
+}
+.score-avatar.active {
+  box-shadow: 0 0 0 3px #FFD700, 0 2px 16px rgba(255,215,0,0.6);
+  transform: scale(1.12);
+  animation: pulse 1.3s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%,100% { box-shadow: 0 0 0 3px #FFD700, 0 0 12px rgba(255,215,0,0.4); }
+  50%      { box-shadow: 0 0 0 5px #FFD700, 0 0 24px rgba(255,215,0,0.8); }
+}
+.score-name   { color: rgba(255,255,255,0.7); font-size: 0.7rem; letter-spacing: 2px; text-transform: uppercase; }
+.score-number { color: #FFD700; font-size: 1.4rem; font-weight: bold; line-height: 1; }
+#score-sep    { color: rgba(255,255,255,0.4); font-size: 0.85rem; min-width: 66px; text-align: center; }
+
+/* ── Upload section ── */
+#upload-section { display: flex; gap: 20px; }
+.upload-group   { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.upload-group span { color: rgba(255,255,255,0.75); font-size: 0.75rem; letter-spacing: 1px; }
+.upload-btn {
+  padding: 5px 14px;
+  background: rgba(0,0,0,0.5);
+  color: #f5deb3;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-family: Georgia, serif;
+  backdrop-filter: blur(4px);
+}
+.upload-btn:hover { background: rgba(0,0,0,0.72); }
+
+/* ── Board frame (concrete curb) ── */
+#board-frame {
+  padding: 14px;
+  background: #8A8880;
+  border: 3px solid #5A5855;
+  border-radius: 5px;
+  box-shadow:
+    0 14px 50px rgba(0,0,0,0.7),
+    inset 0 2px 0 rgba(255,255,255,0.12),
+    inset 0 -2px 0 rgba(0,0,0,0.35);
+}
+
+/* ── Board container (fixed size, relative for abs pieces) ── */
+#board-container {
+  position: relative;
+  width: 544px;   /* 8 × 68 */
+  height: 544px;
+}
+
+/* ── Board grid (cells) ── */
+#board-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(8, 68px);
+  grid-template-rows:    repeat(8, 68px);
+  z-index: 1;
+}
+.cell {
+  width: 68px; height: 68px;
+  position: relative;
+  cursor: pointer;
+}
+/* Sidewalk tiles */
+.cell.light {
+  background: #D0C8B4;
+  box-shadow:
+    inset 1px 1px 0 rgba(255,255,255,0.35),
+    inset -1px -1px 0 rgba(0,0,0,0.12);
+  background-image: linear-gradient(
+    rgba(255,255,255,0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+  background-size: 17px 17px;
+}
+.cell.dark {
+  background: #9C9688;
+  box-shadow:
+    inset 1px 1px 0 rgba(255,255,255,0.18),
+    inset -1px -1px 0 rgba(0,0,0,0.2);
+  background-image: linear-gradient(
+    rgba(0,0,0,0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,0,0,0.06) 1px, transparent 1px);
+  background-size: 17px 17px;
+}
+.cell.highlight  { background: rgba(80,170,230,0.75) !important; }
+.cell.valid-move { background: rgba(60,170,80,0.65) !important; }
+.cell.valid-move::after {
+  content: '';
+  position: absolute;
+  top: 50%; left: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: rgba(140,255,140,0.5);
+  border: 2px solid rgba(140,255,140,0.85);
+}
+
+/* ── Pieces layer ── */
+#pieces-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.piece-wrap {
+  position: absolute;
+  cursor: pointer;
+  pointer-events: all;
+  width: 44px; height: 62px;
+  filter: drop-shadow(2px 6px 4px rgba(0,0,0,0.55));
+  transition: filter 0.2s;
+  will-change: left, top;
+}
+.piece-wrap.moving {
+  animation: walkBob 0.28s ease-in-out infinite;
+  z-index: 20;
+}
+.piece-wrap.selected-piece {
+  filter: drop-shadow(2px 6px 4px rgba(0,0,0,0.55)) drop-shadow(0 0 10px #FFD700);
+  z-index: 15;
+}
+.piece-wrap.captured-fall {
+  transition: opacity 0.35s ease-in, transform 0.35s ease-in !important;
+  opacity: 0 !important;
+  transform: scale(0.4) translateY(12px) !important;
+}
+@keyframes walkBob {
+  0%,100% { transform: translateY(0); }
+  50%      { transform: translateY(-7px); }
+}
+
+/* ── Hand capture animation ── */
+.hand-anim {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  width: 68px; height: 68px;
+}
+.hand { position: absolute; font-size: 2.2rem; top: 50%; left: 34px; line-height: 1; }
+.hand-l { animation: lhAnim 0.55s ease-in-out forwards; }
+.hand-r { animation: rhAnim 0.55s ease-in-out 0.64s forwards; opacity: 0; }
+@keyframes lhAnim {
+  0%   { transform: translateX(-72px) translateY(-50%); opacity: 1; }
+  45%  { transform: translateX(-4px)  translateY(-50%); opacity: 1; }
+  90%  { transform: translateX(-72px) translateY(-50%); opacity: 1; }
+  100% { transform: translateX(-72px) translateY(-50%); opacity: 0; }
+}
+@keyframes rhAnim {
+  0%   { transform: translateX(42px) translateY(-50%); opacity: 1; }
+  45%  { transform: translateX(-4px) translateY(-50%); opacity: 1; }
+  90%  { transform: translateX(42px) translateY(-50%); opacity: 1; }
+  100% { transform: translateX(42px) translateY(-50%); opacity: 0; }
+}
+
+/* ── Restart ── */
+#restart {
+  padding: 9px 28px;
+  font-size: 0.88rem;
+  background: rgba(0,0,0,0.55);
+  color: #f5deb3;
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 20px;
+  cursor: pointer;
+  font-family: Georgia, serif;
+  letter-spacing: 2px;
+  backdrop-filter: blur(4px);
+}
+#restart:hover { background: rgba(0,0,0,0.78); }
+
+/* ── Crop Modal ── */
+#crop-modal {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.88);
+  z-index: 20000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+#crop-modal.open { display: flex; }
+#crop-modal h2   { color: #f5deb3; font-size: 1.2rem; letter-spacing: 3px; font-variant: small-caps; }
+#crop-viewport {
+  width: 240px; height: 240px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid #FFD700;
+  cursor: move;
+  position: relative;
+  background: #111;
+  box-shadow: 0 0 40px rgba(255,215,0,0.25);
+  touch-action: none;
+}
+#crop-img { position: absolute; transform-origin: 0 0; user-select: none; pointer-events: none; display: block; }
+#crop-hint { color: rgba(245,222,179,0.6); font-size: 0.8rem; letter-spacing: 1px; }
+.crop-btns { display: flex; gap: 14px; }
+.crop-btn  { padding: 9px 28px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.25); font-family: Georgia,serif; font-size: 0.9rem; cursor: pointer; letter-spacing: 1px; }
+#crop-apply  { background: rgba(60,20,0,0.85); color: #FFD700; }
+#crop-cancel { background: rgba(20,20,20,0.85); color: #aaa; }
+</style>
+</head>
+<body>
+
+<!-- Zurich city canvas backdrop -->
+<div id="city-bg"><canvas id="city-canvas"></canvas></div>
+<div id="city-overlay"></div>
+
+<!-- Crop Modal -->
+<div id="crop-modal">
+  <h2>Crop Face</h2>
+  <div id="crop-viewport"><img id="crop-img" draggable="false" alt=""></div>
+  <div id="crop-hint">Drag · Scroll to zoom</div>
+  <div class="crop-btns">
+    <button class="crop-btn" id="crop-apply">Apply</button>
+    <button class="crop-btn" id="crop-cancel">Cancel</button>
+  </div>
+</div>
+
+<!-- Game UI -->
+<div id="ui">
+  <h1>Street Checkers · Zürich</h1>
+
+  <div id="scoreboard">
+    <div class="score-player">
+      <div class="score-avatar" id="avatar-red"
+           style="background:radial-gradient(circle at 36% 30%,#E04030,#7A0800)">upload</div>
+      <span class="score-name">Red</span>
+      <span class="score-number" id="score-red">0</span>
+    </div>
+    <span id="score-sep">vs</span>
+    <div class="score-player">
+      <div class="score-avatar" id="avatar-black"
+           style="background:radial-gradient(circle at 36% 30%,#484848,#080808)">upload</div>
+      <span class="score-name">Black</span>
+      <span class="score-number" id="score-black">0</span>
+    </div>
+  </div>
+
+  <div id="upload-section">
+    <div class="upload-group">
+      <span>Red player face</span>
+      <label class="upload-btn" for="upload-red">Upload image</label>
+      <input type="file" id="upload-red" accept="image/*" style="display:none">
+    </div>
+    <div class="upload-group">
+      <span>Black player face</span>
+      <label class="upload-btn" for="upload-black">Upload image</label>
+      <input type="file" id="upload-black" accept="image/*" style="display:none">
+    </div>
+  </div>
+
+  <div id="board-frame">
+    <div id="board-container">
+      <div id="board-grid"></div>
+      <div id="pieces-layer"></div>
+    </div>
+  </div>
+
+  <button id="restart">New Game</button>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   ZURICH CITYSCAPE (canvas-generated)
+═══════════════════════════════════════════════ */
+(function drawZurich() {
+  const cvs = document.getElementById('city-canvas');
+  const W = 2800, H = 700;
+  cvs.width  = W;
+  cvs.height = H;
+  cvs.style.width  = W + 'px';
+  cvs.style.height = '100vh';
+  const ctx = cvs.getContext('2d');
+
+  // ── Sky ──
+  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.55);
+  sky.addColorStop(0,    '#1A5E98');
+  sky.addColorStop(0.45, '#4A92C8');
+  sky.addColorStop(0.8,  '#99CCE0');
+  sky.addColorStop(1,    '#C4DFF0');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+
+  // ── Sun glow ──
+  const sunX = W * 0.72, sunY = H * 0.12;
+  const sun = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, 300);
+  sun.addColorStop(0,   'rgba(255,248,200,0.55)');
+  sun.addColorStop(0.4, 'rgba(255,220,120,0.18)');
+  sun.addColorStop(1,   'rgba(255,220,120,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(0, 0, W, H);
+
+  // ── Distant Alps (3 layers of depth) ──
+  function drawMountains(sx, alphaFill, alphaLine, yBase, yRange, freq, seed) {
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    let x = 0;
+    while (x <= W) {
+      const noise = Math.sin(x * freq + seed) * 0.4 +
+                    Math.sin(x * freq * 2.3 + seed * 1.7) * 0.3 +
+                    Math.sin(x * freq * 0.7 + seed * 0.5) * 0.3;
+      const y = yBase - (noise * 0.5 + 0.5) * yRange;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      x += 6;
+    }
+    ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+
+    const mtnGrad = ctx.createLinearGradient(0, yBase - yRange, 0, yBase);
+    mtnGrad.addColorStop(0,   `rgba(${sx},${sx+10},${sx+30},${alphaFill})`);
+    mtnGrad.addColorStop(0.7, `rgba(${sx+20},${sx+25},${sx+40},${alphaFill * 0.6})`);
+    mtnGrad.addColorStop(1,   `rgba(${sx+30},${sx+35},${sx+50},0)`);
+    ctx.fillStyle = mtnGrad;
+    ctx.fill();
+
+    // Snow caps (top 25%)
+    ctx.save();
+    ctx.clip();
+    const snowY = yBase - yRange * 0.78;
+    const snow = ctx.createLinearGradient(0, snowY - 20, 0, snowY + 40);
+    snow.addColorStop(0,   `rgba(240,245,255,${alphaLine * 0.7})`);
+    snow.addColorStop(1,   'rgba(240,245,255,0)');
+    ctx.fillStyle = snow;
+    ctx.fillRect(0, snowY - 20, W, 60);
+    ctx.restore();
+  }
+
+  drawMountains(130, 0.32, 0.5, H * 0.52, H * 0.18, 0.003, 1.1);
+  drawMountains(110, 0.45, 0.6, H * 0.50, H * 0.22, 0.004, 2.7);
+  drawMountains( 90, 0.60, 0.7, H * 0.48, H * 0.20, 0.005, 4.3);
+
+  // ── Lake Zurich (Zürichsee) ──
+  const lakeY = H * 0.56;
+  const lakeH = H * 0.09;
+  const lakeGrad = ctx.createLinearGradient(0, lakeY, 0, lakeY + lakeH);
+  lakeGrad.addColorStop(0,   'rgba(100,165,205,0.85)');
+  lakeGrad.addColorStop(0.5, 'rgba(75,140,185,0.70)');
+  lakeGrad.addColorStop(1,   'rgba(60,115,160,0.55)');
+  ctx.fillStyle = lakeGrad;
+  ctx.fillRect(0, lakeY, W, lakeH);
+  // Lake shimmer lines
+  ctx.strokeStyle = 'rgba(200,230,245,0.3)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 18; i++) {
+    const ly = lakeY + 6 + i * (lakeH / 18);
+    ctx.beginPath();
+    ctx.moveTo(0, ly);
+    for (let x = 0; x <= W; x += 40) {
+      ctx.lineTo(x, ly + Math.sin(x * 0.04 + i) * 1.5);
+    }
+    ctx.stroke();
+  }
+
+  // ── Building helper ──
+  function building(x, y, w, h, wallColor, roofColor, windowColor, rows, cols, roofType) {
+    // Wall
+    const wallG = ctx.createLinearGradient(x, y, x + w, y);
+    wallG.addColorStop(0,   shadeColor(wallColor, 0.85));
+    wallG.addColorStop(0.3, wallColor);
+    wallG.addColorStop(1,   shadeColor(wallColor, 0.78));
+    ctx.fillStyle = wallG;
+    ctx.fillRect(x, y, w, h);
+
+    // Roof
+    if (roofType === 'flat') {
+      ctx.fillStyle = roofColor;
+      ctx.fillRect(x - 2, y - 8, w + 4, 10);
+    } else if (roofType === 'gable') {
+      ctx.beginPath();
+      ctx.moveTo(x - 3, y); ctx.lineTo(x + w / 2, y - h * 0.22); ctx.lineTo(x + w + 3, y);
+      ctx.closePath();
+      ctx.fillStyle = roofColor;
+      ctx.fill();
+    } else if (roofType === 'hip') {
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x + w * 0.12, y - h * 0.18);
+      ctx.lineTo(x + w * 0.88, y - h * 0.18); ctx.lineTo(x + w, y);
+      ctx.closePath();
+      ctx.fillStyle = roofColor;
+      ctx.fill();
+    }
+
+    // Windows
+    if (rows > 0 && cols > 0) {
+      const pw = Math.floor((w - 10) / cols) - 4;
+      const ph = Math.floor((h - 14) / rows) - 5;
+      if (pw > 3 && ph > 4) {
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const wx = x + 7 + c * ((w - 10) / cols);
+            const wy = y + 10 + r * ((h - 14) / rows);
+            const lit = Math.random() > 0.35;
+            ctx.fillStyle = lit ? windowColor : shadeColor(windowColor, 0.4);
+            ctx.fillRect(wx, wy, pw, ph);
+            // Window reflection
+            ctx.fillStyle = 'rgba(255,255,255,0.12)';
+            ctx.fillRect(wx, wy, pw * 0.4, ph * 0.5);
+          }
+        }
+      }
+    }
+
+    // Wall edge shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.1)';
+    ctx.fillRect(x + w - 3, y, 3, h);
+  }
+
+  function shadeColor(hex, factor) {
+    const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+    return `rgb(${Math.round(r*factor)},${Math.round(g*factor)},${Math.round(b*factor)})`;
+  }
+
+  const groundY = H * 0.72;
+
+  // ── Background city buildings (distant, less detail) ──
+  const bgBuildings = [
+    // [x, w, h, wallColor, roofColor, winColor, rows, cols, roofType]
+    [0,   80, 130, '#B8B0A0', '#888078', '#7AABCA', 5, 3, 'flat'],
+    [70,  60, 100, '#C0B8A8', '#909088', '#7AABCA', 4, 2, 'gable'],
+    [120, 90, 145, '#B0A898', '#807870', '#7AABCA', 6, 3, 'flat'],
+    [200, 70, 110, '#C8C0B0', '#989090', '#7AABCA', 4, 2, 'hip'],
+    [260, 55,  90, '#B8B0A0', '#888280', '#7AABCA', 3, 2, 'gable'],
+    [310, 100,160, '#A8A098', '#787070', '#7AABCA', 6, 4, 'flat'],
+    [400, 65, 120, '#C0B8A8', '#909088', '#7AABCA', 5, 2, 'gable'],
+    [455, 80, 105, '#B8B0A0', '#888078', '#7AABCA', 4, 3, 'hip'],
+    [525, 70, 140, '#B0A898', '#807870', '#7AABCA', 5, 3, 'flat'],
+    [585, 90, 115, '#C8C0B0', '#989090', '#7AABCA', 4, 3, 'gable'],
+    [660, 60,  95, '#B8B0A0', '#888280', '#7AABCA', 3, 2, 'hip'],
+    [710, 100,155, '#A8A098', '#787070', '#7AABCA', 6, 4, 'flat'],
+    [800, 75, 125, '#B0A898', '#807870', '#7AABCA', 5, 3, 'gable'],
+    [865, 65, 100, '#C0B8A8', '#909088', '#7AABCA', 4, 2, 'hip'],
+    [920, 85, 145, '#B8B0A0', '#888078', '#7AABCA', 6, 3, 'flat'],
+    [995, 70, 110, '#C8C0B0', '#989090', '#7AABCA', 4, 2, 'gable'],
+    [1055, 90,160, '#A8A098', '#787070', '#7AABCA', 6, 3, 'flat'],
+    [1135, 60, 95, '#B0A898', '#807870', '#7AABCA', 3, 2, 'hip'],
+    [1185, 80,135, '#C0B8A8', '#909088', '#7AABCA', 5, 3, 'gable'],
+    [1255, 95,150, '#B8B0A0', '#888280', '#7AABCA', 5, 4, 'flat'],
+    [1340, 70,120, '#C8C0B0', '#989090', '#7AABCA', 4, 2, 'hip'],
+    [1400, 55, 90, '#A8A098', '#787070', '#7AABCA', 3, 2, 'gable'],
+    [1445, 90,145, '#B0A898', '#807870', '#7AABCA', 5, 3, 'flat'],
+    [1525, 75,115, '#C0B8A8', '#909088', '#7AABCA', 4, 3, 'hip'],
+    [1590, 85,130, '#B8B0A0', '#888078', '#7AABCA', 5, 3, 'gable'],
+    [1665, 65,100, '#C8C0B0', '#989090', '#7AABCA', 4, 2, 'flat'],
+    [1720, 95,155, '#A8A098', '#787070', '#7AABCA', 6, 4, 'flat'],
+    [1805, 70,125, '#B0A898', '#807870', '#7AABCA', 5, 3, 'gable'],
+    [1865, 80,110, '#C0B8A8', '#909088', '#7AABCA', 4, 3, 'hip'],
+    [1935, 90,145, '#B8B0A0', '#888078', '#7AABCA', 6, 3, 'flat'],
+    [2015, 60, 95, '#C8C0B0', '#989090', '#7AABCA', 3, 2, 'gable'],
+    [2065, 85,135, '#A8A098', '#787070', '#7AABCA', 5, 3, 'flat'],
+    [2140, 70,120, '#B0A898', '#807870', '#7AABCA', 4, 2, 'hip'],
+    [2200, 90,150, '#C0B8A8', '#909088', '#7AABCA', 5, 3, 'flat'],
+    [2280, 75,115, '#B8B0A0', '#888078', '#7AABCA', 4, 3, 'gable'],
+    [2345, 80,140, '#C8C0B0', '#989090', '#7AABCA', 5, 3, 'flat'],
+    [2415, 65,105, '#A8A098', '#787070', '#7AABCA', 4, 2, 'hip'],
+    [2470, 90,155, '#B0A898', '#807870', '#7AABCA', 6, 4, 'flat'],
+    [2550, 70,125, '#C0B8A8', '#909088', '#7AABCA', 5, 3, 'gable'],
+    [2610, 85,130, '#B8B0A0', '#888078', '#7AABCA', 5, 3, 'hip'],
+    [2685, 95,145, '#C8C0B0', '#989090', '#7AABCA', 6, 3, 'flat'],
+  ];
+
+  bgBuildings.forEach(([x, w, h, wall, roof, win, rows, cols, rt]) => {
+    building(x, groundY - h, w, h, wall, roof, win, rows, cols, rt);
+  });
+
+  // ── Fraumünster (x ≈ 380) ──
+  (function drawFraumuenster() {
+    const bx = 370, by = groundY, tw = 40;
+    // Church body
+    building(bx - 10, by - 110, 80, 110, '#D0C8B4', '#806048', '#5A8AA4', 3, 2, 'flat');
+    // Tower base
+    building(bx + 20, by - 200, tw, 200, '#C8C0AA', '#706050', '#5A8AA4', 6, 1, 'flat');
+    // Gothic spire
+    ctx.beginPath();
+    ctx.moveTo(bx + 20, by - 200);
+    ctx.lineTo(bx + 20 + tw / 2, by - 290);
+    ctx.lineTo(bx + 20 + tw, by - 200);
+    ctx.closePath();
+    ctx.fillStyle = '#5A7058';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.15)'; ctx.lineWidth = 1; ctx.stroke();
+    // Clock face
+    ctx.fillStyle = '#E8E0D0';
+    ctx.beginPath(); ctx.arc(bx + 20 + tw/2, by - 150, 14, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#9A9080'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#4A4040';
+    ctx.font = '10px Arial'; ctx.textAlign = 'center';
+    ctx.fillText('XII', bx + 20 + tw/2, by - 141);
+  })();
+
+  // ── Grossmünster (x ≈ 800, Zurich's iconic twin towers) ──
+  (function drawGrossmuenster() {
+    const bx = 760, by = groundY;
+    const tw = 44, th = 220, tgap = 65;
+    // Church body
+    building(bx + 8, by - 140, tgap + tw - 16, 140, '#C0B89A', '#706840', '#5A8AA4', 3, 3, 'flat');
+    // Rose window
+    ctx.fillStyle = '#7AAAC8';
+    ctx.beginPath(); ctx.arc(bx + 8 + (tgap+tw-16)/2, by - 90, 16, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#C0A860'; ctx.lineWidth = 2; ctx.stroke();
+    // Left tower
+    building(bx, by - th, tw, th, '#C8C0A8', '#888060', '#5A8AA4', 7, 1, 'flat');
+    // Right tower
+    building(bx + tgap, by - th, tw, th, '#C8C0A8', '#888060', '#5A8AA4', 7, 1, 'flat');
+    // Tower caps (octagonal Romanesque)
+    [bx, bx + tgap].forEach(tx => {
+      // Cap square
+      ctx.fillStyle = '#7A6A4A';
+      ctx.fillRect(tx - 4, by - th - 16, tw + 8, 18);
+      // Pyramid top
+      ctx.beginPath();
+      ctx.moveTo(tx - 4, by - th - 16);
+      ctx.lineTo(tx + tw/2, by - th - 52);
+      ctx.lineTo(tx + tw + 4, by - th - 16);
+      ctx.closePath();
+      ctx.fillStyle = '#5A5038';
+      ctx.fill();
+    });
+    // Tower windows (arched)
+    [bx, bx + tgap].forEach(tx => {
+      for (let r = 0; r < 5; r++) {
+        const wy = by - th + 18 + r * 38;
+        ctx.fillStyle = 'rgba(90,138,164,0.8)';
+        ctx.beginPath();
+        ctx.arc(tx + tw/2, wy + 8, 8, Math.PI, 0);
+        ctx.lineTo(tx + tw/2 + 8, wy + 16);
+        ctx.lineTo(tx + tw/2 - 8, wy + 16);
+        ctx.closePath();
+        ctx.fill();
+      }
+    });
+  })();
+
+  // ── More foreground buildings (closer, more detail) ──
+  const fgBuildings = [
+    [0,   120, 185, '#C4BAA0', '#686050', '#88B8D0', 6, 4, 'gable'],
+    [110, 100, 160, '#CCC4AA', '#706848', '#7AABCA', 5, 3, 'flat'],
+    [200,  90, 170, '#C0B898', '#686050', '#88B8D0', 6, 3, 'gable'],
+    [280, 110, 150, '#CAC2A8', '#787060', '#7AABCA', 5, 4, 'hip'],
+    [380, 140, 190, '#C4BAA0', '#686050', '#88B8D0', 6, 4, 'flat'],
+    [510,  95, 165, '#CCC4AA', '#706848', '#7AABCA', 5, 3, 'gable'],
+    [595, 115, 175, '#C0B898', '#686050', '#88B8D0', 6, 4, 'hip'],
+    [700, 105, 155, '#CAC2A8', '#787060', '#7AABCA', 5, 3, 'flat'],
+    [870,  90, 170, '#C4BAA0', '#686050', '#88B8D0', 6, 3, 'gable'],
+    [950, 125, 180, '#CCC4AA', '#706848', '#7AABCA', 6, 4, 'flat'],
+    [1060, 100,165, '#C0B898', '#686050', '#88B8D0', 5, 3, 'hip'],
+    [1150,  85,155, '#CAC2A8', '#787060', '#7AABCA', 5, 3, 'gable'],
+    [1225, 120,185, '#C4BAA0', '#686050', '#88B8D0', 6, 4, 'flat'],
+    [1335, 100,165, '#CCC4AA', '#706848', '#7AABCA', 5, 3, 'gable'],
+    [1425,  90,175, '#C0B898', '#686050', '#88B8D0', 6, 3, 'hip'],
+    [1505, 115,160, '#CAC2A8', '#787060', '#7AABCA', 5, 4, 'flat'],
+    [1610, 100,180, '#C4BAA0', '#686050', '#88B8D0', 6, 3, 'gable'],
+    [1700, 130,190, '#CCC4AA', '#706848', '#7AABCA', 6, 4, 'flat'],
+    [1820,  90,165, '#C0B898', '#686050', '#88B8D0', 5, 3, 'hip'],
+    [1900, 110,175, '#CAC2A8', '#787060', '#7AABCA', 5, 4, 'gable'],
+    [2000, 120,180, '#C4BAA0', '#686050', '#88B8D0', 6, 4, 'flat'],
+    [2110,  95,160, '#CCC4AA', '#706848', '#7AABCA', 5, 3, 'hip'],
+    [2195, 115,185, '#C0B898', '#686050', '#88B8D0', 6, 4, 'gable'],
+    [2300, 100,170, '#CAC2A8', '#787060', '#7AABCA', 5, 3, 'flat'],
+    [2390, 130,190, '#C4BAA0', '#686050', '#88B8D0', 6, 4, 'gable'],
+    [2510,  90,160, '#CCC4AA', '#706848', '#7AABCA', 5, 3, 'hip'],
+    [2590, 120,180, '#C0B898', '#686050', '#88B8D0', 6, 4, 'flat'],
+    [2700, 105,165, '#CAC2A8', '#787060', '#7AABCA', 5, 3, 'gable'],
+  ];
+
+  fgBuildings.forEach(([x, w, h, wall, roof, win, rows, cols, rt]) => {
+    building(x, groundY - h, w, h, wall, roof, win, rows, cols, rt);
+  });
+
+  // ── Street / sidewalk ground ──
+  const roadGrad = ctx.createLinearGradient(0, groundY, 0, H);
+  roadGrad.addColorStop(0,   '#6A6860');
+  roadGrad.addColorStop(0.3, '#787670');
+  roadGrad.addColorStop(1,   '#888680');
+  ctx.fillStyle = roadGrad;
+  ctx.fillRect(0, groundY, W, H - groundY);
+
+  // Sidewalk texture - horizontal lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.08)';
+  ctx.lineWidth = 1;
+  for (let y = groundY + 14; y < H; y += 22) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+  // Sidewalk texture - vertical lines
+  for (let x = 0; x < W; x += 60) {
+    ctx.beginPath(); ctx.moveTo(x, groundY); ctx.lineTo(x, H); ctx.stroke();
+  }
+  // Sidewalk highlight top edge
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(0, groundY, W, 3);
+
+  // Atmospheric haze near horizon
+  const haze = ctx.createLinearGradient(0, groundY - 40, 0, groundY + 20);
+  haze.addColorStop(0,   'rgba(200,215,230,0)');
+  haze.addColorStop(0.5, 'rgba(200,215,230,0.22)');
+  haze.addColorStop(1,   'rgba(200,215,230,0)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, groundY - 40, W, 60);
+})();
+
+/* ═══════════════════════════════════════════════
+   CROP MODAL
+═══════════════════════════════════════════════ */
+const CROP_SIZE = 240;
+let cropPlayer = null, cropOffX = 0, cropOffY = 0, cropScale = 1;
+let cropNW = 0, cropNH = 0, cropDragging = false, cropDragStart = {};
+
+const cropModal    = document.getElementById('crop-modal');
+const cropViewport = document.getElementById('crop-viewport');
+const cropImgEl    = document.getElementById('crop-img');
+
+function openCrop(player, src) {
+  cropPlayer = player;
+  cropModal.classList.add('open');
+  cropImgEl.onload = () => {
+    cropNW = cropImgEl.naturalWidth;
+    cropNH = cropImgEl.naturalHeight;
+    cropScale = CROP_SIZE / Math.min(cropNW, cropNH);
+    cropOffX = (CROP_SIZE - cropNW * cropScale) / 2;
+    cropOffY = (CROP_SIZE - cropNH * cropScale) / 2;
+    applyCropTransform();
+  };
+  cropImgEl.src = src;
+}
+
+function applyCropTransform() {
+  cropImgEl.style.width  = (cropNW * cropScale) + 'px';
+  cropImgEl.style.height = (cropNH * cropScale) + 'px';
+  cropImgEl.style.left   = cropOffX + 'px';
+  cropImgEl.style.top    = cropOffY + 'px';
+}
+
+cropViewport.addEventListener('mousedown', e => {
+  cropDragging = true;
+  cropDragStart = { x: e.clientX, y: e.clientY, ox: cropOffX, oy: cropOffY };
+  e.preventDefault();
+});
+document.addEventListener('mousemove', e => {
+  if (!cropDragging) return;
+  cropOffX = cropDragStart.ox + (e.clientX - cropDragStart.x);
+  cropOffY = cropDragStart.oy + (e.clientY - cropDragStart.y);
+  applyCropTransform();
+});
+document.addEventListener('mouseup', () => { cropDragging = false; });
+cropViewport.addEventListener('touchstart', e => {
+  if (e.touches.length !== 1) return;
+  cropDragging = true;
+  cropDragStart = { x: e.touches[0].clientX, y: e.touches[0].clientY, ox: cropOffX, oy: cropOffY };
+  e.preventDefault();
+}, { passive: false });
+document.addEventListener('touchmove', e => {
+  if (!cropDragging || e.touches.length !== 1) return;
+  cropOffX = cropDragStart.ox + (e.touches[0].clientX - cropDragStart.x);
+  cropOffY = cropDragStart.oy + (e.touches[0].clientY - cropDragStart.y);
+  applyCropTransform();
+}, { passive: false });
+document.addEventListener('touchend', () => { cropDragging = false; });
+cropViewport.addEventListener('wheel', e => {
+  e.preventDefault();
+  const f = e.deltaY > 0 ? 0.92 : 1.09;
+  const n = Math.max(0.1, Math.min(10, cropScale * f));
+  const cx = CROP_SIZE / 2, cy = CROP_SIZE / 2;
+  cropOffX = cx - (cx - cropOffX) * (n / cropScale);
+  cropOffY = cy - (cy - cropOffY) * (n / cropScale);
+  cropScale = n;
+  applyCropTransform();
+}, { passive: false });
+
+document.getElementById('crop-apply').addEventListener('click', () => {
+  const cvs = document.createElement('canvas');
+  cvs.width = cvs.height = CROP_SIZE;
+  const ctx = cvs.getContext('2d');
+  ctx.beginPath();
+  ctx.arc(CROP_SIZE / 2, CROP_SIZE / 2, CROP_SIZE / 2, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(cropImgEl, cropOffX, cropOffY, cropNW * cropScale, cropNH * cropScale);
+  const url = cvs.toDataURL();
+  cropModal.classList.remove('open');
+
+  if (cropPlayer === 'red') {
+    redImage = url;
+    const av = document.getElementById('avatar-red');
+    av.style.backgroundImage = `url(${url})`;
+    av.style.backgroundSize = 'cover';
+    av.textContent = '';
+  } else {
+    blackImage = url;
+    const av = document.getElementById('avatar-black');
+    av.style.backgroundImage = `url(${url})`;
+    av.style.backgroundSize = 'cover';
+    av.textContent = '';
+  }
+
+  // Show all pieces of this team that were waiting for an image
+  pieces.forEach((p, id) => {
+    if (!p.element && (cropPlayer === 'red' ? isRed(p.type) : isBlack(p.type))) {
+      renderPieceEl(id);
+    }
+  });
+});
+
+document.getElementById('crop-cancel').addEventListener('click', () => {
+  cropModal.classList.remove('open');
+});
+
+['upload-red','upload-black'].forEach(id => {
+  const player = id.includes('red') ? 'red' : 'black';
+  document.getElementById(id).addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => openCrop(player, ev.target.result);
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+});
+
+/* ═══════════════════════════════════════════════
+   GAME CONSTANTS & STATE
+═══════════════════════════════════════════════ */
+const EMPTY = 0, RED = 1, BLACK = 2, RED_KING = 3, BLACK_KING = 4;
+const CELL = 68, PIECE_W = 44, PIECE_H = 62;
+const POX = (CELL - PIECE_W) / 2;   // 12
+const POY = Math.max(0, (CELL - PIECE_H) / 2); // 3
+
+let board = [];          // board[r][c] = pieceId | null
+const pieces = new Map();// id -> { type, r, c, element | null }
+let pidN = 0;
+
+let currentPlayer, selected, validMoves, animating;
+let redImage = null, blackImage = null;
+const scores = { red: 0, black: 0 };
+
+const isRed    = t => t === RED   || t === RED_KING;
+const isBlack  = t => t === BLACK || t === BLACK_KING;
+const isKing   = t => t === RED_KING || t === BLACK_KING;
+const belongs  = (t, pl) => pl === RED ? isRed(t) : isBlack(t);
+const inBounds = (r, c)  => r >= 0 && r < 8 && c >= 0 && c < 8;
+
+function cellPixel(r, c) {
+  return { left: c * CELL + POX, top: r * CELL + POY };
+}
+
+/* ═══════════════════════════════════════════════
+   HUMAN FIGURE SVG
+═══════════════════════════════════════════════ */
+function makePieceSVG(faceUrl, type, id) {
+  const shirt  = isRed(type)   ? '#CC1100' : '#1A1A2E';
+  const shirtH = isRed(type)   ? '#FF4422' : '#2A2A4A';
+  const pants  = isRed(type)   ? '#8A0800' : '#0D0D1E';
+  const skin   = '#E8C090';
+  const shoe   = '#1C0E04';
+  const clipId = 'fc' + id;
+
+  const crown = isKing(type) ? `
+    <rect x="10" y="-6" width="20" height="4" rx="1" fill="#FFD700"/>
+    <polygon points="10,-6 13,-12 16,-6" fill="#FFD700"/>
+    <polygon points="18,-6 20,-13 22,-6" fill="#FFD700"/>
+    <polygon points="26,-6 29,-12 32,-6" fill="#FFD700"/>
+    <circle cx="13" cy="-12" r="2" fill="#FF3333"/>
+    <circle cx="20" cy="-13" r="2" fill="#3388FF"/>
+    <circle cx="29" cy="-12" r="2" fill="#FF3333"/>` : '';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 62" width="44" height="62">
+  <defs>
+    <clipPath id="${clipId}"><circle cx="22" cy="11" r="10"/></clipPath>
+    <linearGradient id="shirt${id}" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${shirtH}"/>
+      <stop offset="100%" stop-color="${shirt}"/>
+    </linearGradient>
+  </defs>
+  <!-- Shadow -->
+  <ellipse cx="22" cy="60" rx="14" ry="3" fill="rgba(0,0,0,0.22)"/>
+  ${crown}
+  <!-- Shoes -->
+  <ellipse cx="15" cy="57" rx="6.5" ry="2.8" fill="${shoe}"/>
+  <ellipse cx="29" cy="57" rx="6.5" ry="2.8" fill="${shoe}"/>
+  <!-- Legs -->
+  <rect x="12" y="39" width="9" height="20" rx="3" fill="${pants}"/>
+  <rect x="23" y="39" width="9" height="20" rx="3" fill="${pants}"/>
+  <!-- Body -->
+  <path d="M10,22 Q11,21 16,21 L22,24 L28,21 Q33,21 34,22 L34,42 Q32,44 22,44 Q12,44 10,42 Z"
+        fill="url(#shirt${id})"/>
+  <!-- Collar -->
+  <path d="M17,21 L22,23 L27,21 L26,18 L22,19 L18,18 Z" fill="${shirtH}"/>
+  <!-- Left arm -->
+  <path d="M10,22 C4,24 3,35 5,38 L9,37 C8,34 8,26 13,24 Z" fill="url(#shirt${id})"/>
+  <!-- Right arm -->
+  <path d="M34,22 C40,24 41,35 39,38 L35,37 C36,34 36,26 31,24 Z" fill="url(#shirt${id})"/>
+  <!-- Hands -->
+  <ellipse cx="7" cy="38" rx="3.5" ry="3" fill="${skin}"/>
+  <ellipse cx="37" cy="38" rx="3.5" ry="3" fill="${skin}"/>
+  <!-- Neck -->
+  <rect x="18" y="18" width="8" height="5" rx="2" fill="${skin}"/>
+  <!-- Head base -->
+  <circle cx="22" cy="11" r="10.5" fill="${skin}"/>
+  <!-- Face photo -->
+  <image href="${faceUrl}" x="12" y="1" width="20" height="20" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid slice"/>
+  <!-- Head outline -->
+  <circle cx="22" cy="11" r="10.5" fill="none" stroke="rgba(0,0,0,0.18)" stroke-width="0.8"/>
+</svg>`;
+}
+
+/* ═══════════════════════════════════════════════
+   PIECE ELEMENT MANAGEMENT
+═══════════════════════════════════════════════ */
+function renderPieceEl(id) {
+  const p = pieces.get(id);
+  if (!p) return;
+  const faceUrl = isRed(p.type) ? redImage : blackImage;
+  if (!faceUrl) return;
+
+  // Remove old element if any
+  if (p.element) p.element.remove();
+
+  const el = document.createElement('div');
+  el.className = 'piece-wrap';
+  el.innerHTML = makePieceSVG(faceUrl, p.type, id);
+  const pos = cellPixel(p.r, p.c);
+  el.style.left = pos.left + 'px';
+  el.style.top  = pos.top  + 'px';
+  el.style.transition = 'none';
+  el.addEventListener('click', e => { e.stopPropagation(); handlePieceClick(id); });
+
+  document.getElementById('pieces-layer').appendChild(el);
+  p.element = el;
+}
+
+function promoteToKing(id) {
+  const p = pieces.get(id);
+  if (!p || !p.element) return;
+  p.type = p.type === RED ? RED_KING : BLACK_KING;
+  const faceUrl = isRed(p.type) ? redImage : blackImage;
+  if (faceUrl) p.element.innerHTML = makePieceSVG(faceUrl, p.type, id);
+}
+
+/* ═══════════════════════════════════════════════
+   BOARD GRID INIT (one-time)
+═══════════════════════════════════════════════ */
+function initBoardGrid() {
+  const grid = document.getElementById('board-grid');
+  grid.innerHTML = '';
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'cell ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
+      cell.dataset.r = r; cell.dataset.c = c;
+      cell.addEventListener('click', () => handleCellClick(r, c));
+      grid.appendChild(cell);
+    }
+  }
+}
+
+function updateCellHighlights() {
+  document.querySelectorAll('#board-grid .cell').forEach(cell => {
+    const r = +cell.dataset.r, c = +cell.dataset.c;
+    const isSel = selected && selected.r === r && selected.c === c;
+    const isVM  = validMoves.some(m => m.to[0] === r && m.to[1] === c);
+    cell.classList.toggle('highlight', isSel);
+    cell.classList.toggle('valid-move', isVM);
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   GAME INIT
+═══════════════════════════════════════════════ */
+function init() {
+  // Clear all piece elements
+  pieces.forEach(p => { if (p.element) p.element.remove(); });
+  pieces.clear();
+  board = Array.from({ length: 8 }, () => new Array(8).fill(null));
+
+  currentPlayer = RED;
+  selected = null;
+  validMoves = [];
+  animating = false;
+  document.getElementById('score-sep').textContent = 'vs';
+  document.getElementById('score-red').textContent   = scores.red;
+  document.getElementById('score-black').textContent = scores.black;
+
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      if ((r + c) % 2 !== 1) continue;
+      let type = null;
+      if (r < 3) type = BLACK;
+      else if (r > 4) type = RED;
+      if (type === null) continue;
+      const id = 'p' + (++pidN);
+      pieces.set(id, { type, r, c, element: null });
+      board[r][c] = id;
+      renderPieceEl(id);
+    }
+  }
+  updateCellHighlights();
+  updateAvatars();
+}
+
+/* ═══════════════════════════════════════════════
+   MOVE LOGIC
+═══════════════════════════════════════════════ */
+function getDirs(t) {
+  if (isKing(t)) return [[-1,-1],[-1,1],[1,-1],[1,1]];
+  if (isRed(t))  return [[-1,-1],[-1,1]];
+  return [[1,-1],[1,1]];
+}
+function getJumps(r, c, t) {
+  const out = [];
+  for (const [dr, dc] of getDirs(t)) {
+    const mr = r+dr, mc = c+dc, lr = r+2*dr, lc = c+2*dc;
+    if (!inBounds(lr, lc) || board[lr][lc] !== null) continue;
+    const mid = board[mr]?.[mc];
+    if (mid && !belongs(pieces.get(mid)?.type, currentPlayer))
+      out.push({ to: [lr, lc], jumped: [mr, mc] });
+  }
+  return out;
+}
+function getMoves(r, c, t) {
+  const out = [];
+  for (const [dr, dc] of getDirs(t)) {
+    const nr = r+dr, nc = c+dc;
+    if (inBounds(nr, nc) && board[nr][nc] === null)
+      out.push({ to: [nr, nc], jumped: null });
+  }
+  return out;
+}
+
+/* ═══════════════════════════════════════════════
+   CLICK HANDLERS
+═══════════════════════════════════════════════ */
+function handlePieceClick(id) {
+  if (animating || currentPlayer === null) return;
+  const p = pieces.get(id);
+  if (!p) return;
+  if (belongs(p.type, currentPlayer)) {
+    // Deselect old
+    if (selected) {
+      const oldEl = pieces.get(selected.id)?.element;
+      if (oldEl) oldEl.classList.remove('selected-piece');
+    }
+    selected = { id, r: p.r, c: p.c };
+    if (p.element) p.element.classList.add('selected-piece');
+    validMoves = [...getJumps(p.r, p.c, p.type), ...getMoves(p.r, p.c, p.type)];
+    updateCellHighlights();
+  }
+}
+
+function handleCellClick(r, c) {
+  if (animating || currentPlayer === null || !selected) return;
+  const move = validMoves.find(m => m.to[0] === r && m.to[1] === c);
+  if (move) {
+    executeMove(move);
+  } else {
+    const oldEl = pieces.get(selected.id)?.element;
+    if (oldEl) oldEl.classList.remove('selected-piece');
+    selected = null;
+    validMoves = [];
+    updateCellHighlights();
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   ANIMATIONS
+═══════════════════════════════════════════════ */
+function movePieceElemTo(el, toR, toC, ms, cb) {
+  if (!el) { cb(); return; }
+  const pos = cellPixel(toR, toC);
+  el.classList.add('moving');
+  el.style.transition = `left ${ms}ms cubic-bezier(0.4,0,0.2,1), top ${ms}ms cubic-bezier(0.4,0,0.2,1)`;
+  el.style.left = pos.left + 'px';
+  el.style.top  = pos.top  + 'px';
+  setTimeout(() => {
+    el.style.transition = 'none';
+    el.classList.remove('moving');
+    cb();
+  }, ms + 30);
+}
+
+function showHitAnim(r, c, cb) {
+  const boardRect = document.getElementById('board-container').getBoundingClientRect();
+  const wrap = document.createElement('div');
+  wrap.className = 'hand-anim';
+  wrap.style.left = (boardRect.left + c * CELL) + 'px';
+  wrap.style.top  = (boardRect.top  + r * CELL) + 'px';
+  const lh = document.createElement('div');
+  lh.className = 'hand hand-l'; lh.textContent = '🤜';
+  const rh = document.createElement('div');
+  rh.className = 'hand hand-r'; rh.textContent = '🤛';
+  wrap.appendChild(lh); wrap.appendChild(rh);
+  document.body.appendChild(wrap);
+  setTimeout(() => { wrap.remove(); cb(); }, 1320);
+}
+
+/* ═══════════════════════════════════════════════
+   EXECUTE MOVE
+═══════════════════════════════════════════════ */
+function executeMove(move) {
+  const { id: movId, r: fr, c: fc } = selected;
+  const [toR, toC] = move.to;
+  const movP = pieces.get(movId);
+
+  // Clear selection visually
+  if (movP.element) movP.element.classList.remove('selected-piece');
+  selected = null;
+  validMoves = [];
+  updateCellHighlights();
+
+  // Update board state
+  board[fr][fc] = null;
+
+  if (move.jumped) {
+    const [jr, jc] = move.jumped;
+    const capId = board[jr][jc];
+    const capP  = pieces.get(capId);
+    board[jr][jc] = null;
+    board[toR][toC] = movId;
+    movP.r = toR; movP.c = toC;
+    const willKing = (!isKing(movP.type) && isRed(movP.type) && toR === 0) ||
+                     (!isKing(movP.type) && isBlack(movP.type) && toR === 7);
+
+    animating = true;
+    updateAvatars();
+
+    // Step 1: Attacker walks to captured piece position
+    movePieceElemTo(movP.element, jr, jc, 700, () => {
+      // Step 2: Hit animation
+      showHitAnim(jr, jc, () => {
+        // Step 3: Fade out captured piece
+        if (capP?.element) {
+          capP.element.classList.add('captured-fall');
+          setTimeout(() => capP.element?.remove(), 380);
+        }
+        pieces.delete(capId);
+
+        // Step 4: Attacker walks to final destination
+        movePieceElemTo(movP.element, toR, toC, 650, () => {
+          if (willKing) promoteToKing(movId);
+
+          const chain = getJumps(toR, toC, pieces.get(movId).type);
+          animating = false;
+
+          if (chain.length > 0) {
+            selected = { id: movId, r: toR, c: toC };
+            if (movP.element) movP.element.classList.add('selected-piece');
+            validMoves = chain;
+            updateCellHighlights();
+          } else {
+            endTurn();
+          }
+        });
+      });
+    });
+
+  } else {
+    board[toR][toC] = movId;
+    movP.r = toR; movP.c = toC;
+    const willKing = (!isKing(movP.type) && isRed(movP.type) && toR === 0) ||
+                     (!isKing(movP.type) && isBlack(movP.type) && toR === 7);
+
+    animating = true;
+    updateAvatars();
+
+    movePieceElemTo(movP.element, toR, toC, 750, () => {
+      if (willKing) promoteToKing(movId);
+      animating = false;
+      endTurn();
+    });
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   TURN / WIN
+═══════════════════════════════════════════════ */
+function endTurn() {
+  currentPlayer = currentPlayer === RED ? BLACK : RED;
+  checkWin();
+  updateAvatars();
+  updateCellHighlights();
+}
+
+function checkWin() {
+  const reds   = [...pieces.values()].filter(p => isRed(p.type)).length;
+  const blacks = [...pieces.values()].filter(p => isBlack(p.type)).length;
+  if (reds   === 0) { recordWin('black'); endGame('Black wins! 🏆'); return; }
+  if (blacks === 0) { recordWin('red');   endGame('Red wins! 🏆');   return; }
+
+  let hasMoves = false;
+  for (const [, p] of pieces) {
+    if (!belongs(p.type, currentPlayer)) continue;
+    if (getJumps(p.r, p.c, p.type).length + getMoves(p.r, p.c, p.type).length > 0) {
+      hasMoves = true; break;
+    }
+  }
+  if (!hasMoves) {
+    const w = currentPlayer === RED ? 'black' : 'red';
+    recordWin(w);
+    endGame((w === 'red' ? 'Red' : 'Black') + ' wins! 🏆');
+  }
+}
+
+function recordWin(player) {
+  scores[player]++;
+  document.getElementById('score-red').textContent   = scores.red;
+  document.getElementById('score-black').textContent = scores.black;
+}
+
+function endGame(msg) {
+  document.getElementById('score-sep').textContent = msg;
+  currentPlayer = null;
+  updateAvatars();
+}
+
+function updateAvatars() {
+  document.getElementById('avatar-red').classList.toggle('active',   currentPlayer === RED);
+  document.getElementById('avatar-black').classList.toggle('active', currentPlayer === BLACK);
+}
+
+/* ═══════════════════════════════════════════════
+   BOOT
+═══════════════════════════════════════════════ */
+document.getElementById('restart').addEventListener('click', init);
+initBoardGrid();
+init();
+</script>
+</body>
+</html>
